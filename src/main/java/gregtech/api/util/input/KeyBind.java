@@ -51,8 +51,13 @@ public enum KeyBind {
         for (KeyBind keybind : VALUES) {
             boolean previousPressed = keybind.isPressed;
             boolean previousKeyDown = keybind.isKeyDown;
-            keybind.isPressed = keybind.isPressed();
-            keybind.isKeyDown = keybind.isKeyDown();
+            boolean keyDown = keybind.isKeyDown();
+            // Only consume presses of our own key bindings. KeyBinding#isPressed() takes a press away from the
+            // vanilla and other mods' bindings, so that whoever owns them never sees it (e.g. Replay Mod's sneak
+            // that stops spectating). For those, a press is the key going down.
+            keybind.isPressed = keybind.ownsKeyBinding ? keybind.mcKeyBinding.isPressed() :
+                    keyDown && !previousKeyDown;
+            keybind.isKeyDown = keyDown;
             if (previousPressed != keybind.isPressed || previousKeyDown != keybind.isKeyDown) {
                 updating.add(keybind);
             }
@@ -80,6 +85,9 @@ public enum KeyBind {
     private final Map<EntityPlayerMP, Boolean> keysPressed = new WeakHashMap<>();
     private final Map<EntityPlayerMP, Boolean> keysDown = new WeakHashMap<>();
 
+    /** Whether GregTech registered the key binding; else it is vanilla's or another mod's. */
+    private final boolean ownsKeyBinding;
+
     @SideOnly(Side.CLIENT)
     private KeyBinding mcKeyBinding;
     @SideOnly(Side.CLIENT)
@@ -95,12 +103,14 @@ public enum KeyBind {
      * @param keybindingSupplier supplier to the client side keybinding
      */
     KeyBind(@NotNull Supplier<Supplier<KeyBinding>> keybindingSupplier) {
+        this.ownsKeyBinding = false;
         if (FMLCommonHandler.instance().getSide().isClient()) {
             this.mcKeyBinding = keybindingSupplier.get().get();
         }
     }
 
     KeyBind(@NotNull String langKey, int button) {
+        this.ownsKeyBinding = true;
         if (FMLCommonHandler.instance().getSide().isClient()) {
             this.mcKeyBinding = new KeyBinding(langKey, button, GTValues.MOD_NAME);
             ClientRegistry.registerKeyBinding(this.mcKeyBinding);
@@ -108,6 +118,7 @@ public enum KeyBind {
     }
 
     KeyBind(@NotNull String langKey, @NotNull IKeyConflictContext ctx, int button) {
+        this.ownsKeyBinding = true;
         if (FMLCommonHandler.instance().getSide().isClient()) {
             this.mcKeyBinding = new KeyBinding(langKey, ctx, button, GTValues.MOD_NAME);
             ClientRegistry.registerKeyBinding(this.mcKeyBinding);
@@ -121,7 +132,8 @@ public enum KeyBind {
 
     @SideOnly(Side.CLIENT)
     public boolean isPressed() {
-        return this.mcKeyBinding.isPressed();
+        // A key binding that is not ours keeps its presses (see onInputEvent)
+        return this.ownsKeyBinding ? this.mcKeyBinding.isPressed() : this.isPressed;
     }
 
     @SideOnly(Side.CLIENT)
